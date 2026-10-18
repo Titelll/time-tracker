@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 
 // Укажите тот же GitHub-аккаунт и репозиторий, что и в package.json (build.publish)
-const GH_OWNER = 'Titelll';
+const GH_OWNER = 'YOUR_GITHUB_USERNAME';
 const GH_REPO = 'time-tracker';
 
 const dataFile = () => path.join(app.getPath('userData'), 'timetracker-data.json');
@@ -71,6 +71,7 @@ ipcMain.handle('email-for', (_e, login) =>
 
 let lastUpdateStatus = null;
 
+ipcMain.handle('close-ready', () => { BrowserWindow.getAllWindows().forEach((w) => w.destroy()); });
 ipcMain.handle('app-version', () => app.getVersion());
 ipcMain.handle('update-status', () => lastUpdateStatus);
 ipcMain.handle('install-update', () => autoUpdater.quitAndInstall());
@@ -116,14 +117,34 @@ function createWindow() {
     }
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+
+  // При закрытии даём окну время остановить таймер, сохранить данные и отправить их в облако
+  let closing = false;
+  win.on('close', (e) => {
+    if (closing) return;
+    closing = true;
+    e.preventDefault();
+    win.webContents.send('app-closing');
+    setTimeout(() => { if (!win.isDestroyed()) win.destroy(); }, 7000); // страховка, если окно не отвечает
+  });
+
   setupUpdates(win);
 }
 
-app.whenReady().then(() => {
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// Запускается только одна копия приложения (две копии портили бы данные таймера)
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
   });
-});
+  app.whenReady().then(() => {
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => app.quit());

@@ -1,6 +1,9 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  onClosing: (cb) => ipcRenderer.on('app-closing', () => cb()),
+  closeReady: () => ipcRenderer.invoke('close-ready'),
+  setZoom: (f) => webFrame.setZoomFactor(f),
   load: () => ipcRenderer.invoke('load'),
   save: (data) => ipcRenderer.invoke('save', data),
   version: () => ipcRenderer.invoke('app-version'),
