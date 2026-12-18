@@ -1,0 +1,62 @@
+name: Build Linux
+
+"on":
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: time-tracker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Build AppImage for Linux x64
+        run: |
+          npx --no-install electron-builder --linux AppImage --x64 --publish never \
+            -c.linux.category=Office \
+            '-c.linux.artifactName=time-tracker-${version}-linux-${arch}.${ext}'
+      - name: Check AppImage and update metadata
+        run: |
+          test -s dist/latest-linux.yml
+          app=(dist/*.AppImage)
+          test "${#app[@]}" -eq 1
+          test -x "${app[0]}"
+          grep -Fq "$(basename "${app[0]}")" dist/latest-linux.yml
+          "${app[0]}" --appimage-extract >/dev/null
+          test -s squashfs-root/resources/app.asar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: time-tracker-linux-x64
+          path: |
+            time-tracker/dist/*.AppImage
+            time-tracker/dist/latest-linux.yml
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: time-tracker-linux-x64
+      - name: Attach Linux files to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ./*.AppImage ./latest-linux.yml
